@@ -1,35 +1,37 @@
 
 import { DiagnosisResult, Answer, Section, Question, MenstrualCycleTrackingAnswer, MenstrualCycleMonth, FollowUpResponse, FollowUpAnswers, Localized } from '../types';
-import { AMIRI_FONT_BASE64 } from './AmiriFont'; 
 
-const getAnswerDisplayValueForPDF = (question: Question | undefined, answerValue: any, allAnswers: Answer): Localized<string> => {
+/**
+ * Formats data for display in the report.
+ */
+const getFormattedAnswer = (question: Question | undefined, answerValue: any, allAnswers: Answer): Localized<string> => {
     const notAnswered = { en: 'Not answered', ar: 'لم تتم الإجابة' };
     if (answerValue === undefined || answerValue === null || (Array.isArray(answerValue) && answerValue.length === 0)) return notAnswered;
     if (!question) return { en: String(answerValue), ar: String(answerValue) };
 
     if (question.type === 'multiple-choice' && Array.isArray(answerValue)) {
-        const selectedLabels = answerValue.map(val => {
-            const foundOption = question.options?.find(o => o.value === val);
-            return foundOption ? foundOption.label : { en: String(val), ar: String(val) };
+        const labels = answerValue.map(val => {
+            const opt = question.options?.find(o => o.value === val);
+            return opt ? opt.label : { en: String(val), ar: String(val) };
         });
-        let otherTextEn = '';
-        let otherTextAr = '';
+        let detailsEn = '';
+        let detailsAr = '';
         if (answerValue.includes('other')) {
-            const otherAnswer = allAnswers[`${question.id}_other`];
-            if (otherAnswer) {
-                otherTextEn = ` (Details: ${otherAnswer})`;
-                otherTextAr = ` (التفاصيل: ${otherAnswer})`;
+            const other = allAnswers[`${question.id}_other`];
+            if (other) {
+                detailsEn = ` (Note: ${other})`;
+                detailsAr = ` (ملاحظة: ${other})`;
             }
         }
         return {
-            en: `${selectedLabels.map(l => l.en).join(', ')}${otherTextEn}`,
-            ar: `${selectedLabels.map(l => l.ar).join('، ')}${otherTextAr}`
+            en: `${labels.map(l => l.en).join(', ')}${detailsEn}`,
+            ar: `${labels.map(l => l.ar).join('، ')}${detailsAr}`
         };
     }
 
     if (question.type === 'single-choice' || question.type === 'scale') {
-        const selectedOption = question.options?.find(o => o.value === answerValue);
-        return selectedOption ? selectedOption.label : { en: String(answerValue), ar: String(answerValue) };
+        const opt = question.options?.find(o => o.value === answerValue);
+        return opt ? opt.label : { en: String(answerValue), ar: String(answerValue) };
     }
 
     if (question.type === 'yes-no') {
@@ -37,36 +39,19 @@ const getAnswerDisplayValueForPDF = (question: Question | undefined, answerValue
     }
 
     if (question.type === 'menstrual-tracking') {
-        const trackingData = answerValue as MenstrualCycleTrackingAnswer;
-        if (!trackingData) return { en: "No tracking data provided.", ar: "لم يتم تقديم بيانات تتبع." };
-        let summaryEn = [];
-        let summaryAr = [];
-
-        const monthNames = {
-            month1: { en: 'Last cycle', ar: 'آخر دورة' },
-            month2: { en: 'Cycle before last', ar: 'الدورة قبل الأخيرة' },
-            month3: { en: 'Third cycle back', ar: 'الدورة الثالثة السابقة' }
-        };
-
-        for (const monthKey of ['month1', 'month2', 'month3']) {
-            const monthEntry = trackingData[monthKey as keyof typeof trackingData] as MenstrualCycleMonth;
-            if (monthEntry && monthEntry.hadPeriod === 'yes') {
-                const daysBefore = monthEntry.headacheDaysBefore !== undefined ? monthEntry.headacheDaysBefore : 'N/A';
-                const daysDuring = monthEntry.headacheDaysDuring !== undefined ? monthEntry.headacheDaysDuring : 'N/A';
-                summaryEn.push(`${monthNames[monthKey as keyof typeof monthNames].en}: Had period. Headache days (Day -2 to -1): ${daysBefore}. Headache days (Day 1 to 3): ${daysDuring}.`);
-                summaryAr.push(`${monthNames[monthKey as keyof typeof monthNames].ar}: حدثت الدورة. أيام الصداع (يوم -2 إلى -1): ${daysBefore}. أيام الصداع (يوم 1 إلى 3): ${daysDuring}.`);
-            } else if (monthEntry && monthEntry.hadPeriod === 'no') {
-                summaryEn.push(`${monthNames[monthKey as keyof typeof monthNames].en}: No period reported.`);
-                summaryAr.push(`${monthNames[monthKey as keyof typeof monthNames].ar}: لم يتم الإبلاغ عن دورة.`);
+        const tracking = answerValue as MenstrualCycleTrackingAnswer;
+        if (!tracking) return { en: "No data", ar: "لا توجد بيانات" };
+        const summaryEn: string[] = [];
+        const summaryAr: string[] = [];
+        
+        ['month1', 'month2', 'month3'].forEach((mKey, idx) => {
+            const entry = tracking[mKey] as MenstrualCycleMonth;
+            if (entry && entry.hadPeriod === 'yes') {
+                summaryEn.push(`Cycle ${idx+1}: Period occurred. Headaches: Day -2 to -1 (${entry.headacheDaysBefore || 0} days), Day 1 to 3 (${entry.headacheDaysDuring || 0} days).`);
+                summaryAr.push(`الدورة ${idx+1}: حدثت. الصداع: يوم -2 إلى -1 (${entry.headacheDaysBefore || 0} يوم)، يوم 1 إلى 3 (${entry.headacheDaysDuring || 0} يوم).`);
             }
-        }
-        if (summaryEn.length === 0) {
-            return {
-              en: 'No specific cycle data (period occurrence or headache days) reported.',
-              ar: 'لم يتم الإبلاغ عن بيانات محددة للدورة (حدوث الدورة أو أيام الصداع).'
-            };
-        }
-        return { en: summaryEn.join('\n'), ar: summaryAr.join('\n') };
+        });
+        return { en: summaryEn.join(' ') || 'None', ar: summaryAr.join(' ') || 'لا يوجد' };
     }
 
     return { en: String(answerValue), ar: String(answerValue) };
@@ -82,303 +67,177 @@ export const generatePDFReport = async (
     },
     filename: string
 ): Promise<void> => {
-    if (typeof (window as any).jspdf === 'undefined') {
-        alert('PDF generation library not loaded.');
-        return;
-    }
-    const { jsPDF } = (window as any).jspdf;
-    
     const { result, answers, sections, followUpResponse, followUpAnswers } = data;
+
+    // Create a temporary container for rendering
+    // We attach it to the body to ensure styles and fonts are applied correctly
+    const container = document.createElement('div');
+    container.style.position = 'fixed';
+    container.style.left = '-10000px';
+    container.style.top = '0';
+    container.style.width = '750px'; 
+    container.style.background = 'white';
+    container.style.color = 'black';
+    document.body.appendChild(container);
+
+    const caseId = `HDA-${Date.now().toString().slice(-6)}`;
+    const dateStr = new Date().toLocaleDateString('en-GB');
+
+    // Build the Professional Medical Report
+    let htmlContent = `
+        <div style="padding: 40px; font-family: 'Tinos', 'Amiri', serif; color: #000; line-height: 1.5; background: #fff;">
+            
+            <!-- Header Section -->
+            <div style="text-align: center; border-bottom: 3px solid #000; padding-bottom: 20px; margin-bottom: 30px;">
+                <h1 style="font-size: 24pt; margin: 0; font-weight: bold; text-transform: uppercase;">Medical Diagnostic Report</h1>
+                <h1 dir="rtl" style="font-size: 24pt; margin: 5px 0 0 0; font-weight: bold;">تقرير التشخيص الطبي</h1>
+            </div>
+
+            <!-- Patient Information Card -->
+            <div style="margin-bottom: 30px; border: 1px solid #000; padding: 15px; background: #f9f9f9;">
+                <table style="width: 100%; border-collapse: collapse; font-size: 13pt;">
+                    <tr>
+                        <td style="width: 50%;"><strong>Patient Name:</strong> ${answers.name || 'N/A'}</td>
+                        <td dir="rtl" style="width: 50%; text-align: right;"><strong>اسم المريض:</strong> ${answers.name || 'غير متوفر'}</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Age / Gender:</strong> ${answers.age || 'N/A'} / ${answers.gender_at_birth || 'N/A'}</td>
+                        <td dir="rtl" style="text-align: right;"><strong>العمر / الجنس:</strong> ${answers.age || 'N/A'} / ${answers.gender_at_birth === 'female' ? 'أنثى' : 'ذكر'}</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Report Date:</strong> ${dateStr}</td>
+                        <td dir="rtl" style="text-align: right;"><strong>تاريخ التقرير:</strong> ${dateStr}</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Case Reference:</strong> ${caseId}</td>
+                        <td dir="rtl" style="text-align: right;"><strong>مرجع الحالة:</strong> ${caseId}</td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- Section 3: Diagnostic Summary -->
+            <div style="margin-bottom: 30px;">
+                <h2 style="font-size: 16pt; border-bottom: 1px solid #333; font-weight: bold; margin-bottom: 10px; padding-bottom: 5px;">3. Diagnostic Summary / ملخص التشخيص</h2>
+                <div style="font-size: 14pt; margin-bottom: 10px;">
+                    <strong style="color: #004d40;">Potential Diagnosis:</strong> ${result.potentialDiagnosis}
+                </div>
+                <div dir="rtl" style="font-size: 14pt; margin-bottom: 10px;">
+                    <strong style="color: #004d40;">التشخيص المحتمل:</strong> ${result.potentialDiagnosis}
+                </div>
+                <div style="font-size: 13pt; margin-top: 5px;">
+                    <strong>Confidence Level:</strong> ${result.confidence || 'Moderate'}
+                </div>
+            </div>
+
+            <!-- Section 4: Clinical Findings -->
+            <div style="margin-bottom: 30px;">
+                <h2 style="font-size: 16pt; border-bottom: 1px solid #333; font-weight: bold; margin-bottom: 10px; padding-bottom: 5px;">4. Clinical Findings / النتائج السريرية</h2>
+                <div style="font-size: 13pt; margin-bottom: 15px;">
+                    <strong>Pattern Identification:</strong> Patient reports frequency of ${answers.headache_frequency || 0} days/month with typical intensity ${answers.severity_vas || 0}/10.
+                </div>
+                ${result.redFlagsFound && result.redFlagsFound.length > 0 ? `
+                    <div style="border: 2px solid #c00; padding: 10px; background: #fff5f5; color: #c00;">
+                        <strong>ALERT: Red Flags Identified / علامات خطر</strong>
+                        <ul style="margin: 5px 0 0 20px;">
+                            ${result.redFlagsFound.map(f => `<li>${f}</li>`).join('')}
+                        </ul>
+                    </div>
+                ` : ''}
+            </div>
+
+            <!-- Section 5: Interpretation -->
+            <div style="margin-bottom: 30px;">
+                <h2 style="font-size: 16pt; border-bottom: 1px solid #333; font-weight: bold; margin-bottom: 10px; padding-bottom: 5px;">5. AI Interpretation / التفسير</h2>
+                <div style="font-size: 13pt; text-align: justify; margin-bottom: 10px;">
+                    ${result.interpretation}
+                </div>
+                <div dir="rtl" style="font-size: 13pt; text-align: right; margin-bottom: 10px;">
+                    هذا التحليل مستند إلى معايير ICHD-3 والبيانات المقدمة من المريض.
+                </div>
+            </div>
+
+            <!-- Section 6: Recommendations -->
+            <div style="margin-bottom: 30px;">
+                <h2 style="font-size: 16pt; border-bottom: 1px solid #333; font-weight: bold; margin-bottom: 10px; padding-bottom: 5px;">6. Recommendations / التوصيات</h2>
+                <div style="font-size: 13pt;">
+                    ${result.recommendations}
+                </div>
+            </div>
+
+            <!-- Section 7: Disclaimer -->
+            <div style="margin-top: 40px; border-top: 2px solid #000; padding-top: 20px; font-size: 11pt; text-align: center; color: #444;">
+                <p><strong>Medical Disclaimer:</strong> This document is for informational purposes only. It is not a substitute for professional medical advice or a final clinical diagnosis. Consult a licensed physician for clinical decisions.</p>
+                <p dir="rtl"><strong>إخلاء مسؤولية طبية:</strong> هذه الوثيقة للأغراض المعلوماتية فقط. لا تغني عن المشورة الطبية المتخصصة أو التشخيص السريري النهائي. استشر طبيباً مرخصاً لاتخاذ القرارات الطبية.</p>
+            </div>
+
+            <!-- Full Response Log -->
+            <div style="page-break-before: always; padding-top: 20px;">
+                <h2 style="text-align: center; border-bottom: 1px solid #000; padding-bottom: 10px;">Detailed Response Log / سجل الإجابات التفصيلي</h2>
+                ${sections.map(section => {
+                    const answered = section.questions.filter(q => q.type !== 'info' && answers[q.id]);
+                    if (answered.length === 0) return '';
+                    return `
+                        <div style="margin-bottom: 20px;">
+                            <h3 style="font-size: 14pt; background: #eee; padding: 5px 10px;">${section.title.en}</h3>
+                            ${answered.map(q => {
+                                const ans = getFormattedAnswer(q, answers[q.id], answers);
+                                return `
+                                    <div style="padding: 8px; border-bottom: 1px solid #f0f0f0;">
+                                        <div style="display: flex; justify-content: space-between;">
+                                            <span style="font-weight: bold; width: 45%;">${String(q.question_text.en).replace(/<[^>]*>?/gm, '')}</span>
+                                            <span dir="rtl" style="font-weight: bold; width: 45%; text-align: right;">${String(q.question_text.ar).replace(/<[^>]*>?/gm, '')}</span>
+                                        </div>
+                                        <div style="display: flex; justify-content: space-between; color: #555; margin-top: 4px;">
+                                            <span style="width: 45%;">${ans.en}</span>
+                                            <span dir="rtl" style="width: 45%; text-align: right;">${ans.ar}</span>
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </div>
+    `;
+
+    container.innerHTML = htmlContent;
+
+    // Ensure fonts are loaded before starting PDF generation
+    await document.fonts.ready;
     
-    // PDF constants
-    const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const margin = 20;
-    const contentWidth = pageWidth - margin * 2;
-    
-    // Requested font sizes
-    const baseFontSize = 14;
-    const titleFontSize = 16;
-    const mainTitleFontSize = 20; // Main header slightly larger, but sub-titles 16
-    
-    let y = margin;
-    
-    // Custom Font Setup for Arabic (Serif font like Times New Roman)
-    let useArabicFont = false;
+    // Crucial: Wait for the browser to paint the off-screen element
+    await new Promise(resolve => setTimeout(resolve, 1500));
+
+    const { jsPDF } = (window as any).jspdf;
+    const doc = new jsPDF({
+        orientation: 'p',
+        unit: 'pt',
+        format: 'a4',
+        hotfixes: ['px_scaling']
+    });
+
     try {
-        if (AMIRI_FONT_BASE64 && AMIRI_FONT_BASE64.trim().length > 0 && AMIRI_FONT_BASE64.trim().length % 4 === 0) {
-            pdf.addFileToVFS('Amiri-Regular.ttf', AMIRI_FONT_BASE64.trim());
-            pdf.addFont('Amiri-Regular.ttf', 'Amiri', 'normal');
-            useArabicFont = true;
-        }
-    } catch (e) {
-        console.error("Failed to load Arabic font", e);
-    }
-
-    const checkPageBreak = (currentY: number, spaceNeeded: number = 20): number => {
-        if (currentY > pageHeight - margin - spaceNeeded) {
-            pdf.addPage();
-            return margin;
-        }
-        return currentY;
-    };
-
-    const addFooter = () => {
-        const totalPages = pdf.internal.getNumberOfPages();
-        for (let i = 1; i <= totalPages; i++) {
-            pdf.setPage(i);
-            pdf.setFont('times', 'normal');
-            pdf.setFontSize(10);
-            pdf.setTextColor(150);
-            pdf.text(`Page ${i} of ${totalPages}`, pageWidth - margin, pageHeight - 10, { align: 'right' });
-            pdf.text('Headache Diagnostic Assistant Bilingual Report', margin, pageHeight - 10);
-        }
-    };
-    
-    // --- PAGE 1: COVER PAGE ---
-    pdf.setFont('times', 'bold');
-    pdf.setFontSize(mainTitleFontSize);
-    pdf.setTextColor(30, 30, 30);
-    pdf.text('Headache Diagnostic Report', pageWidth / 2, y + 20, { align: 'center' });
-    
-    if (useArabicFont) {
-        pdf.setFont('Amiri', 'normal');
-        pdf.setFontSize(mainTitleFontSize);
-        pdf.text('تقرير تشخيص الصداع', pageWidth / 2, y + 35, { align: 'center' });
-    }
-    y += 70;
-
-    pdf.setDrawColor(200);
-    pdf.line(margin, y, pageWidth - margin, y);
-    y += 15;
-
-    const patientName = answers.name || "N/A";
-    const patientAge = answers.age || "N/A";
-
-    pdf.setFontSize(baseFontSize);
-    pdf.setFont('times', 'bold');
-    pdf.text('Patient Name:', margin, y);
-    pdf.setFont('times', 'normal');
-    pdf.text(String(patientName), margin + 50, y);
-
-    if (useArabicFont) {
-        pdf.setFont('Amiri', 'normal');
-        pdf.text('اسم المريض:', pageWidth - margin, y, { align: 'right' });
-    }
-    y += 12;
-
-    pdf.setFont('times', 'bold');
-    pdf.text('Age:', margin, y);
-    pdf.setFont('times', 'normal');
-    pdf.text(String(patientAge), margin + 50, y);
-    if (useArabicFont) {
-        pdf.setFont('Amiri', 'normal');
-        pdf.text('العمر:', pageWidth - margin, y, { align: 'right' });
-    }
-    y += 12;
-
-    pdf.setFont('times', 'bold');
-    pdf.text('Report Date:', margin, y);
-    pdf.setFont('times', 'normal');
-    pdf.text(new Date().toLocaleDateString('en-US'), margin + 50, y);
-    if (useArabicFont) {
-        pdf.setFont('Amiri', 'normal');
-        pdf.text('تاريخ التقرير:', pageWidth - margin, y, { align: 'right' });
-    }
-    y += 25;
-    
-    pdf.setDrawColor(200);
-    pdf.line(margin, y, pageWidth - margin, y);
-    
-    y = pageHeight - 60;
-    pdf.setFont('times', 'italic');
-    pdf.setFontSize(10);
-    pdf.setTextColor(100);
-    const disclaimerEn = 'Disclaimer: This report is generated by an AI model. It is for informational purposes only and does not substitute for professional medical advice.';
-    pdf.text(disclaimerEn, pageWidth / 2, y, { maxWidth: contentWidth, align: 'center' });
-    
-    if (useArabicFont) {
-        y += 10;
-        pdf.setFont('Amiri', 'normal');
-        const disclaimerAr = 'إخلاء مسؤولية: تم إنشاء هذا التقرير بواسطة نموذج ذكاء اصطناعي. إنه للأغراض المعلوماتية فقط ولا يحل محل المشورة الطبية المتخصصة.';
-        pdf.text(disclaimerAr, pageWidth / 2, y, { maxWidth: contentWidth, align: 'center' });
-    }
-
-    // --- AI ANALYSIS PAGE ---
-    pdf.addPage();
-    y = margin;
-    
-    pdf.setFont('times', 'bold');
-    pdf.setFontSize(titleFontSize);
-    pdf.setTextColor(0);
-    pdf.text('AI Interpretation & Summary', margin, y);
-    if (useArabicFont) {
-        pdf.setFont('Amiri', 'normal');
-        pdf.setFontSize(titleFontSize);
-        pdf.text('تفسير وملخص الذكاء الاصطناعي', pageWidth - margin, y, { align: 'right' });
-    }
-    y += 8;
-    pdf.setDrawColor(0);
-    pdf.line(margin, y, pageWidth - margin, y);
-    y += 15;
-    
-    pdf.setFontSize(baseFontSize);
-    pdf.setFont('times', 'bold');
-    pdf.text('Potential Diagnosis:', margin, y);
-    pdf.setFont('times', 'normal');
-    pdf.text(result.potentialDiagnosis || 'Insufficient Data', margin + 55, y);
-    y += 12;
-    
-    pdf.setFont('times', 'normal');
-    pdf.setTextColor(50);
-    const splitInterpretation = pdf.splitTextToSize(result.interpretation, contentWidth);
-    pdf.text(splitInterpretation, margin, y, { align: 'justify' });
-    y += splitInterpretation.length * (baseFontSize * 0.4) + 15;
-
-    y = checkPageBreak(y);
-    pdf.setFont('times', 'bold');
-    pdf.setFontSize(titleFontSize);
-    pdf.setTextColor(0);
-    pdf.text('Recommendations', margin, y);
-    y += 10;
-    pdf.setFont('times', 'normal');
-    pdf.setFontSize(baseFontSize);
-    const splitRecs = pdf.splitTextToSize(result.recommendations, contentWidth);
-    pdf.text(splitRecs, margin, y, { align: 'justify' });
-    y += splitRecs.length * (baseFontSize * 0.4) + 15;
-    
-    if (result.redFlagsFound && result.redFlagsFound.length > 0) {
-        y = checkPageBreak(y, 40);
-        pdf.setFont('times', 'bold');
-        pdf.setFontSize(titleFontSize);
-        pdf.setTextColor(180, 0, 0);
-        pdf.text('Important Considerations (Red Flags)', margin, y);
-        y += 10;
-        pdf.setFont('times', 'normal');
-        pdf.setFontSize(baseFontSize);
-        pdf.setTextColor(0);
-        const flagText = result.redFlagsFound.map(flag => `• ${flag}`).join('\n');
-        pdf.text(flagText, margin, y, { maxWidth: contentWidth });
-        y += pdf.splitTextToSize(flagText, contentWidth).length * (baseFontSize * 0.4) + 15;
-    }
-
-    // --- FOLLOW-UP QUESTIONS PAGE ---
-    if (followUpResponse && followUpResponse.questions.length > 0) {
-        pdf.addPage();
-        y = margin;
-        pdf.setFont('times', 'bold');
-        pdf.setFontSize(titleFontSize);
-        pdf.text('Targeted Follow-up Responses', margin, y);
-        if (useArabicFont) {
-            pdf.setFont('Amiri', 'normal');
-            pdf.text('إجابات المتابعة المستهدفة', pageWidth - margin, y, { align: 'right' });
-        }
-        y += 8;
-        pdf.setDrawColor(150);
-        pdf.line(margin, y, pageWidth - margin, y);
-        y += 15;
-
-        pdf.setFontSize(baseFontSize);
-        for (const question of followUpResponse.questions) {
-            y = checkPageBreak(y, 35);
-            pdf.setFont('times', 'bold');
-            pdf.text(question.question.en, margin, y, { maxWidth: contentWidth });
-            if (useArabicFont) {
-                pdf.setFont('Amiri', 'normal');
-                pdf.text(question.question.ar, pageWidth - margin, y + 7, { maxWidth: contentWidth, align: 'right' });
-            }
-            y += 18;
-
-            pdf.setFont('times', 'normal');
-            pdf.setTextColor(80);
-            const answer = followUpAnswers[question.id] || "No response provided.";
-            const splitAnswer = pdf.splitTextToSize(answer, contentWidth - 10);
-            pdf.text(splitAnswer, margin + 5, y);
-            y += splitAnswer.length * (baseFontSize * 0.4) + 12;
-            pdf.setTextColor(0);
-        }
-    }
-
-    // --- FULL QUESTIONNAIRE DATA ---
-    pdf.addPage();
-    y = margin;
-    pdf.setFont('times', 'bold');
-    pdf.setFontSize(titleFontSize);
-    pdf.text('Consolidated Patient Responses', margin, y);
-    if (useArabicFont) {
-        pdf.setFont('Amiri', 'normal');
-        pdf.text('إجابات المريض الموحدة', pageWidth - margin, y, { align: 'right' });
-    }
-    y += 8;
-    pdf.line(margin, y, pageWidth - margin, y);
-    y += 15;
-
-    for (const section of sections) {
-         const answeredQuestions = section.questions.filter(question => {
-            if (question.type === 'info' || question.id.endsWith('_other')) return false;
-            let isVisible = true;
-            if (question.dependsOn) {
-                const depAns = answers[question.dependsOn.questionId];
-                isVisible = Array.isArray(depAns) ? depAns.includes(question.dependsOn.expectedValue as string) : depAns === question.dependsOn.expectedValue;
-            }
-             if (!isVisible) return false;
-            const answerValue = answers[question.id];
-            return answerValue !== undefined && answerValue !== null && String(answerValue).trim() !== '' && !(Array.isArray(answerValue) && answerValue.length === 0);
+        await doc.html(container, {
+            callback: function (pdf: any) {
+                pdf.save(filename);
+                // Remove the buffer element
+                if (document.body.contains(container)) {
+                    document.body.removeChild(container);
+                }
+            },
+            margin: [30, 30, 30, 30],
+            autoPaging: 'text',
+            x: 0,
+            y: 0,
+            width: 535, // Adjust for A4 width (approx 595 - margins)
+            windowWidth: 750 // Matches our container width
         });
-
-        if (answeredQuestions.length === 0) continue;
-        
-        y = checkPageBreak(y, 30);
-        pdf.setFont('times', 'bold');
-        pdf.setFontSize(titleFontSize);
-        pdf.setTextColor(60, 60, 160);
-        pdf.text(section.title.en, margin, y);
-        if (useArabicFont) {
-            pdf.setFont('Amiri', 'normal');
-            pdf.text(section.title.ar, pageWidth - margin, y, { align: 'right' });
-        }
-        y += 12;
-        
-        pdf.setFontSize(baseFontSize);
-        pdf.setTextColor(0);
-
-        for (const question of answeredQuestions) {
-            y = checkPageBreak(y, 25);
-            const qEn = (typeof question.question_text.en === 'string') ? question.question_text.en : question.id;
-            const qAr = (typeof question.question_text.ar === 'string') ? question.question_text.ar : question.id;
-            const answer = getAnswerDisplayValueForPDF(question, answers[question.id], answers);
-
-            pdf.setFont('times', 'bold');
-            const linesEn = pdf.splitTextToSize(qEn, contentWidth);
-            pdf.text(linesEn, margin, y);
-
-            if (useArabicFont) {
-                pdf.setFont('Amiri', 'normal');
-                const linesAr = pdf.splitTextToSize(qAr, contentWidth);
-                pdf.text(linesAr, pageWidth - margin, y, { align: 'right' });
-                y += Math.max(linesEn.length, linesAr.length) * (baseFontSize * 0.4) + 4;
-            } else {
-                y += linesEn.length * (baseFontSize * 0.4) + 4;
-            }
-
-            pdf.setFont('times', 'normal');
-            pdf.setTextColor(80);
-            const ansEn = pdf.splitTextToSize(`English: ${answer.en}`, contentWidth - 10);
-            pdf.text(ansEn, margin + 5, y);
-
-            if (useArabicFont) {
-                pdf.setFont('Amiri', 'normal');
-                const ansAr = pdf.splitTextToSize(`العربية: ${answer.ar}`, contentWidth - 10);
-                pdf.text(ansAr, pageWidth - margin, y, { align: 'right' });
-                y += Math.max(ansEn.length, ansAr.length) * (baseFontSize * 0.4) + 10;
-            } else {
-                y += ansEn.length * (baseFontSize * 0.4) + 10;
-            }
-            pdf.setTextColor(0);
+    } catch (error) {
+        console.error("PDF generation failed:", error);
+        alert("Failed to generate PDF. Please check your browser permissions.");
+        if (document.body.contains(container)) {
+            document.body.removeChild(container);
         }
     }
-
-    addFooter();
-    pdf.save(filename);
 };
